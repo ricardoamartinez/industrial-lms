@@ -1,0 +1,29 @@
+# Industrial LMS UI (Next.js) environment variables
+#
+# DEMO MODE (default)
+# - no env required; uses mock data + demo email cookie login.
+#
+# OPEN EDX MODE
+ILMS_DATA_MODE=openedx
+ILMS_AUTH_MODE=openedx
+
+# Your Tutor/Open edX LMS base URL (no trailing slash)
+ILMS_OPENEDX_BASE_URL=http://local.overhang.io
+
+# OAuth2 Application (create in Open edX LMS Django admin)
+ILMS_OPENEDX_OAUTH_CLIENT_ID=REPLACE_ME
+ILMS_OPENEDX_OAUTH_CLIENT_SECRET=REPLACE_ME
+
+# Optional: OAuth scope (defaults to "read")
+# ILMS_OPENEDX_OAUTH_SCOPE=read
+
+# Optional: For quick testing without OAuth, set a long-lived access token instead.
+# ILMS_OPENEDX_ACCESS_TOKEN=REPLACE_ME
+
+# Optional: embed LMS unit pages in an iframe (requires Open edX allow-listing)
+# ILMS_EMBED_LMS=1
+
+# Optional: if course listing API is unavailable, hardcode course IDs
+# ILMS_OPENEDX_COURSE_IDS=course-v1:ORG+NUM+RUN,course-v1:ORG+OTHER+RUN
+
+

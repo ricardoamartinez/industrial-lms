@@ -1,0 +1,576 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Company {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  users          User[]
+  machines       Machine[]
+  certifications Certification[]
+}
+
+model User {
+  id           String  @id @default(cuid())
+  email        String  @unique
+  passwordHash String
+  name         String
+  role         String  @default("USER")        // USER, ADMIN
+  accountType  String  @default("LEARNER")     // LEARNER, EXPERT
+  department   String?                          // User's department
+  jobTitle     String?                          // Job title
+  bio          String?                          // Short bio for experts
+  specialties  String?                          // JSON array of specialties (for experts)
+  avatarUrl    String?                          // Profile picture
+  points       Int     @default(0)              // Gamification points
+  streak       Int     @default(0)              // Learning streak (days)
+  lastActiveAt DateTime?                        // Last activity timestamp
+  companyId    String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  company           Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdSolutions  Solution[]
+  comments          Comment[]
+  votes             SolutionVote[]
+  progress          TrainingProgress[]
+  followedMachines  MachineFollow[]
+  bookmarks         Bookmark[]
+  certifications    UserCertification[]
+  notifications     Notification[]
+
+  // LMS Course Relations
+  enrollments        Enrollment[]
+  lessonProgress     LessonProgress[]
+  quizAttempts       QuizAttempt[]
+  courseCertificates CourseCertificate[]
+  coursesCreated     Course[]            @relation("CourseCreator")
+  
+  // Q&A System
+  questionsAsked     Question[]          @relation("QuestionAsker")
+  answersGiven       Answer[]            @relation("AnswerAuthor")
+  
+  // Expert features
+  expertProfile      ExpertProfile?
+
+  // NextAuth.js
+  accounts     Account[]
+  sessions     Session[]
+}
+
+model Machine {
+  id           String @id @default(cuid())
+  name         String
+  description  String
+  imageUrl     String?
+  manufacturer String?
+  model        String?
+  serialNumber String?
+  location     String?
+  status       String  @default("operational") // operational, maintenance, offline
+  qrCode       String? // QR code data for quick mobile access
+  companyId    String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  company     Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  problems    Problem[]
+  followers   MachineFollow[]
+}
+
+model Problem {
+  id          String @id @default(cuid())
+  title       String
+  description String
+  imageUrl    String?
+  severity    String  @default("medium") // low, medium, high, critical
+  status      String  @default("open")   // open, in_progress, resolved
+  machineId   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  machine     Machine @relation(fields: [machineId], references: [id], onDelete: Cascade)
+  solutions   Solution[]
+}
+
+model Solution {
+  id          String @id @default(cuid())
+  title       String
+  description String
+  videoUrl    String?
+  problemId   String
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  problem     Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  createdBy   User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  comments    Comment[]
+  votes       SolutionVote[]
+  progress    TrainingProgress[]
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// FEATURE 1: Comments - Allow discussions on solutions
+// ═══════════════════════════════════════════════════════════════════════════
+model Comment {
+  id          String @id @default(cuid())
+  content     String
+  solutionId  String
+  userId      String
+  parentId    String?   // For threaded replies
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  solution    Solution @relation(fields: [solutionId], references: [id], onDelete: Cascade)
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent      Comment? @relation("CommentReplies", fields: [parentId], references: [id])
+  replies     Comment[] @relation("CommentReplies")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// FEATURE 2: Solution Votes - Upvote helpful solutions
+// ═══════════════════════════════════════════════════════════════════════════
+model SolutionVote {
+  id          String @id @default(cuid())
+  solutionId  String
+  userId      String
+  helpful     Boolean @default(true) // true = helpful, false = not helpful
+  createdAt   DateTime @default(now())
+
+  // Relations
+  solution    Solution @relation(fields: [solutionId], references: [id], onDelete: Cascade)
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([solutionId, userId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// FEATURE 3: Training Progress - Track completion
+// ═══════════════════════════════════════════════════════════════════════════
+model TrainingProgress {
+  id          String @id @default(cuid())
+  userId      String
+  solutionId  String
+  status      String @default("not_started") // not_started, in_progress, completed
+  completedAt DateTime?
+  timeSpent   Int @default(0) // seconds spent viewing
+  quizScore   Int? // optional quiz score (0-100)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  solution    Solution @relation(fields: [solutionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, solutionId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// FEATURE 4: Machine Following - Get notifications
+// ═══════════════════════════════════════════════════════════════════════════
+model MachineFollow {
+  id          String @id @default(cuid())
+  userId      String
+  machineId   String
+  createdAt   DateTime @default(now())
+
+  // Relations
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  machine     Machine @relation(fields: [machineId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, machineId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// FEATURE 5: Bookmarks - Save favorite solutions
+// ═══════════════════════════════════════════════════════════════════════════
+model Bookmark {
+  id          String @id @default(cuid())
+  userId      String
+  problemId   String?
+  machineId   String?
+  createdAt   DateTime @default(now())
+
+  // Relations
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// FEATURE 6: Certifications & Badges
+// ═══════════════════════════════════════════════════════════════════════════
+model Certification {
+  id          String @id @default(cuid())
+  name        String
+  description String
+  icon        String? // emoji or icon name
+  requirements String // JSON: { machineIds: [], minScore: 80, solutionCount: 5 }
+  companyId   String
+  createdAt   DateTime @default(now())
+
+  // Relations
+  company     Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  awards      UserCertification[]
+}
+
+model UserCertification {
+  id              String @id @default(cuid())
+  userId          String
+  certificationId String
+  awardedAt       DateTime @default(now())
+  expiresAt       DateTime?
+
+  // Relations
+  user            User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  certification   Certification @relation(fields: [certificationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, certificationId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// FEATURE 7: Notifications
+// ═══════════════════════════════════════════════════════════════════════════
+model Notification {
+  id          String @id @default(cuid())
+  userId      String
+  type        String // new_problem, new_solution, comment_reply, certification_earned
+  title       String
+  message     String
+  link        String?
+  read        Boolean @default(false)
+  createdAt   DateTime @default(now())
+
+  // Relations
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// NextAuth.js models
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// Note: SQLite doesn't support enums, so role is a String field with "USER" or "ADMIN" values
+
+// ═══════════════════════════════════════════════════════════════════════════
+// LMS COURSE SYSTEM
+// ═══════════════════════════════════════════════════════════════════════════
+
+model Course {
+  id          String   @id @default(cuid())
+  title       String
+  slug        String?  @unique
+  description String
+  thumbnail   String?
+  duration    Int      // Total duration in minutes
+  difficulty  String   @default("beginner") // beginner, intermediate, advanced
+  category    String   @default("general")  // Category slug
+  instructor  String                         // Legacy field
+  creatorId   String?                        // Expert who created this course
+  published   Boolean  @default(false)
+  isFeatured  Boolean  @default(false)
+  passingScore Int     @default(70)          // Percentage to pass course
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  creator      User?            @relation("CourseCreator", fields: [creatorId], references: [id])
+  modules      CourseModule[]
+  enrollments  Enrollment[]
+  certificates CourseCertificate[]
+  questions    Question[]       // Questions asked about this course
+}
+
+model CourseModule {
+  id          String   @id @default(cuid())
+  courseId    String
+  order       Int
+  title       String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  course   Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons  ModuleLesson[]
+  quizzes  Quiz[]
+
+  @@unique([courseId, order])
+}
+
+model ModuleLesson {
+  id          String   @id @default(cuid())
+  moduleId    String
+  order       Int
+  title       String
+  content     String   // Markdown content
+  videoUrl    String?
+  duration    Int      // Duration in minutes
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  module   CourseModule     @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  progress LessonProgress[]
+
+  @@unique([moduleId, order])
+}
+
+model Quiz {
+  id           String   @id @default(cuid())
+  moduleId     String
+  title        String
+  description  String?
+  questions    String   // JSON array of questions
+  passingScore Int      @default(80) // Percentage required to pass
+  timeLimit    Int?     // Time limit in minutes (null = no limit)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  module   CourseModule  @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  attempts QuizAttempt[]
+}
+
+model QuizAttempt {
+  id          String    @id @default(cuid())
+  quizId      String
+  userId      String
+  answers     String    // JSON of user answers
+  score       Int       // Percentage score
+  passed      Boolean
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  // Relations
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CourseCertificate {
+  id                String   @id @default(cuid())
+  userId            String
+  courseId          String
+  certificateNumber String   @unique
+  earnedAt          DateTime @default(now())
+  pdfUrl            String?
+
+  // Relations
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+}
+
+model Enrollment {
+  id          String    @id @default(cuid())
+  userId      String
+  courseId    String
+  progress    Float     @default(0) // Percentage complete (0-100)
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  // Relations
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+}
+
+model LessonProgress {
+  id          String    @id @default(cuid())
+  userId      String
+  lessonId    String
+  completed   Boolean   @default(false)
+  watchTime   Int       @default(0) // Seconds watched
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson ModuleLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lessonId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// EXPERT VS LEARNER SYSTEM
+// ═══════════════════════════════════════════════════════════════════════════
+
+model ExpertProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  title           String                       // e.g., "Senior Safety Engineer"
+  expertise       String                       // JSON array of expertise areas
+  yearsExperience Int      @default(0)
+  certifications  String?                      // JSON array of certifications
+  linkedIn        String?
+  isVerified      Boolean  @default(false)     // Admin-verified expert
+  rating          Float    @default(0)         // Average rating from learners
+  totalRatings    Int      @default(0)
+  totalStudents   Int      @default(0)         // Total students taught
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Q&A SYSTEM - Learners ask, Experts answer
+// ═══════════════════════════════════════════════════════════════════════════
+
+model Question {
+  id          String   @id @default(cuid())
+  title       String
+  content     String                           // Markdown content
+  courseId    String?                          // Optional: related to a course
+  lessonId    String?                          // Optional: related to a lesson
+  machineId   String?                          // Optional: related to a machine
+  askerId     String                           // The learner asking
+  status      String   @default("open")        // open, answered, closed
+  upvotes     Int      @default(0)
+  views       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  asker   User     @relation("QuestionAsker", fields: [askerId], references: [id], onDelete: Cascade)
+  course  Course?  @relation(fields: [courseId], references: [id])
+  answers Answer[]
+  tags    QuestionTag[]
+}
+
+model Answer {
+  id          String   @id @default(cuid())
+  questionId  String
+  authorId    String                           // The expert answering
+  content     String                           // Markdown content
+  isAccepted  Boolean  @default(false)         // Marked as best answer
+  upvotes     Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  author   User     @relation("AnswerAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model Tag {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  color       String   @default("#6366f1")
+  createdAt   DateTime @default(now())
+
+  // Relations
+  questions QuestionTag[]
+}
+
+model QuestionTag {
+  id         String @id @default(cuid())
+  questionId String
+  tagId      String
+
+  // Relations
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  tag      Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, tagId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// BADGES & ACHIEVEMENTS
+// ═══════════════════════════════════════════════════════════════════════════
+
+model Badge {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String
+  icon        String                           // Emoji or icon name
+  color       String   @default("#6366f1")
+  criteria    String                           // JSON: how to earn this badge
+  points      Int      @default(0)             // Points awarded
+  rarity      String   @default("common")      // common, rare, epic, legendary
+  createdAt   DateTime @default(now())
+
+  // Relations
+  awards UserBadge[]
+}
+
+model UserBadge {
+  id        String   @id @default(cuid())
+  userId    String
+  badgeId   String
+  earnedAt  DateTime @default(now())
+
+  // Relations
+  badge Badge @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, badgeId])
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// COURSE CATEGORIES
+// ═══════════════════════════════════════════════════════════════════════════
+
+model CourseCategory {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  icon        String?
+  color       String   @default("#6366f1")
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+}
